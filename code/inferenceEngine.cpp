@@ -16,7 +16,7 @@
 #define HEADER_SIZE 8
 #define NO_HEADS 14
 #define NO_LAYERS 24
-#define NEXT_N_WORDS 5
+#define ROPE_THETA 1000000.0f // Qwen2.5 config.json rope_theta
 
 struct weightsInfo {
   std::string dtype;
@@ -48,21 +48,26 @@ struct layer {
   void updateEmbeddingsWithAttentions(
       std::vector<std::vector<float>> &tokensEmbeddings) {
 
-    rmsNorm(tokensEmbeddings, input_layernorm_weight);
+    auto normed = tokensEmbeddings;
+    rmsNorm(normed, input_layernorm_weight);
 
     auto queryMatrix =
-        matAdd(matMul(tokensEmbeddings, matTranspose(self_attn_q_proj_weight)),
+        matAdd(matMul(normed, matTranspose(self_attn_q_proj_weight)),
                self_attn_q_proj_bias);
 
     auto keyMatrix =
-        matAdd(matMul(tokensEmbeddings, matTranspose(self_attn_k_proj_weight)),
+        matAdd(matMul(normed, matTranspose(self_attn_k_proj_weight)),
                self_attn_k_proj_bias);
 
     auto valueMatrix =
-        matAdd(matMul(tokensEmbeddings, matTranspose(self_attn_v_proj_weight)),
+        matAdd(matMul(normed, matTranspose(self_attn_v_proj_weight)),
                self_attn_v_proj_bias);
 
     int head_dim = matrixColsCount(queryMatrix) / NO_HEADS;
+
+    applyRope(queryMatrix, head_dim, ROPE_THETA);
+    applyRope(keyMatrix, head_dim, ROPE_THETA);
+
     int no_ks = matrixColsCount(keyMatrix) / head_dim;
     int no_tokens = matrixRowsCount(queryMatrix);
     float inv_sqrt_d = 1.0 / std::sqrt(head_dim);
@@ -103,14 +108,16 @@ struct layer {
         matMul(atten_concat_matrix, matTranspose(self_attn_o_proj_weight));
 
     matAdd(tokensEmbeddings, output_matrix);
-
-    rmsNorm(tokensEmbeddings, post_attention_layernorm_weight);
   }
 
   void
   updateEmbeddingsWithMLP(std::vector<std::vector<float>> &tokensEmbeddings) {
-    auto gate = matMul(tokensEmbeddings, matTranspose(mlp_gate_proj_weight));
-    auto up = matMul(tokensEmbeddings, matTranspose(mlp_up_proj_weight));
+
+    auto normed = tokensEmbeddings;
+    rmsNorm(normed, post_attention_layernorm_weight);
+
+    auto gate = matMul(normed, matTranspose(mlp_gate_proj_weight));
+    auto up = matMul(normed, matTranspose(mlp_up_proj_weight));
 
     silu(gate);
 
@@ -333,14 +340,14 @@ int main() {
 
   tensorsFile.close();
 
-  printf("starting inference ...");
-  std::vector<float> inputTokens;
-
-  // ... (after loading layersMap and initializing embedder) ...
-
   printf("Starting inference engine...\n");
 
+  std::vector<float> inputTokens;
   while (true) {
+    printf("Enter Next N Words to be generated");
+    int n_words;
+    std::cin >> n_words;
+
     std::string tokenString;
     printf("\nEnter token IDs (space separated, e.g., '15496 11 255') or "
            "'exit' to quit: ");
@@ -350,7 +357,6 @@ int main() {
       break;
     }
 
-    auto start = std::chrono::system_clock::now();
 
     // 1. Parse the string input into a vector of token IDs (integers)
     std::vector<int> inputTokens;
@@ -365,8 +371,8 @@ int main() {
       continue;
     }
 
-    // predict next N_WORDs words
-    for (int words = 0; words < NEXT_N_WORDS; words++) {
+    auto start = std::chrono::system_clock::now();
+    for (int words = 0; words < n_words; words++) {
 
       // 2. Get embeddings from the embedder (now returns float)
       std::vector<std::vector<float>> tokensEmbeddings = emb.embed(inputTokens);
@@ -381,16 +387,14 @@ int main() {
       emb.finalNorm(tokensEmbeddings);
       int newToken = emb.getNewToken(tokensEmbeddings);
 
-      auto end = std::chrono::system_clock::now();
-      printf(
-          "New token: %d and Time taken to complete inference for this input: "
-          "%ld ms\n",
-          newToken,
-          std::chrono::duration_cast<std::chrono::milliseconds>(end - start)
-              .count());
-
       inputTokens.push_back(newToken);
     }
+
+    auto end = std::chrono::system_clock::now();
+    printf("Time taken to complete inference for this input: "
+           "%ld ms\n",
+           std::chrono::duration_cast<std::chrono::milliseconds>(end - start)
+               .count());
 
     print_int_vec(inputTokens);
   }

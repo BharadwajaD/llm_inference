@@ -22,6 +22,10 @@ def decode_tokens(token_ids, tokenizer):
     except Exception as e:
         return f"Error decoding tokens: {e}"
 
+def benchmark():
+    print("benchmark")
+
+
 if __name__ == "__main__":
     # Model identifier
     MODEL_ID = "Qwen/Qwen2.5-0.5B-Instruct"

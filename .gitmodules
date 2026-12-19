@@ -1,0 +1,3 @@
+[submodule "vortex"]
+	path = vortex
+	url = git@github.com:vortexgpgpu/vortex.git

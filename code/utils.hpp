@@ -250,7 +250,29 @@ inline void rmsNorm(std::vector<std::vector<float>> &input,
   }
 }
 
-// print utils
+inline void applyRope(std::vector<std::vector<float>> &m, int head_dim,
+                      float theta) {
+  int half = head_dim / 2;
+  int n_heads = m[0].size() / head_dim;
+  for (size_t pos = 0; pos < m.size(); pos++) {
+    for (int h = 0; h < n_heads; h++) {
+      float *v = &m[pos][h * head_dim];
+      for (int d = 0; d < half; d++) {
+        float angle = pos * std::pow(theta, -2.0f * d / head_dim);
+        float c = std::cos(angle), s = std::sin(angle);
+        float x0 = v[d], x1 = v[d + half];
+        v[d] = x0 * c - x1 * s;
+        v[d + half] = x1 * c + x0 * s;
+      }
+    }
+  }
+}
+
+/*
+*
+* print utils
+*
+* */
 inline void print_int_vec(const std::vector<int> &vec) {
   for (int v : vec) {
     printf("%d ", v);
